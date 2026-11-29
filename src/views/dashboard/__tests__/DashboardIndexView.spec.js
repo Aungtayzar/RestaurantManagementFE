@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 vi.mock('@/api/branches', () => ({ getBranches: vi.fn() }))
 vi.mock('@/api/pos', () => ({ getMenu: vi.fn() }))
+vi.mock('@/api/staff', () => ({ getStaff: vi.fn() }))
 vi.mock('@/api/reports', () => ({
   getKitchenReport: vi.fn(),
   getPaymentReport: vi.fn(),
@@ -14,6 +15,7 @@ vi.mock('@/api/reports', () => ({
 import { getBranches } from '@/api/branches'
 import { getMenu } from '@/api/pos'
 import { getKitchenReport, getPaymentReport } from '@/api/reports'
+import { getStaff } from '@/api/staff'
 import { useAuthStore } from '@/stores/auth'
 import DashboardIndexView from '../DashboardIndexView.vue'
 
@@ -37,7 +39,11 @@ describe('dashboard kitchen report', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setActivePinia(createPinia())
-    getBranches.mockResolvedValue({ data: [{ id: 1, name: 'HQ Branch' }] })
+    getBranches.mockResolvedValue({
+      data: [{ id: 1, name: 'HQ Branch' }],
+      meta: { total: 1, last_page: 1 },
+    })
+    getStaff.mockResolvedValue({ data: [{ id: 1 }], meta: { total: 52 } })
     getMenu.mockResolvedValue({
       data: [
         { id: 1, items: [{ id: 2, name: 'Tea', is_popular: true, quantity_sold: 15 }] },
@@ -69,10 +75,57 @@ describe('dashboard kitchen report', () => {
     })
   })
 
+  it('shows all branch and user totals even when a branch report is selected', async () => {
+    useAuthStore().user = { roles: ['admin'] }
+    getBranches
+      .mockResolvedValueOnce({
+        data: [{ id: 1, name: 'HQ Branch' }],
+        meta: { total: 2, last_page: 2 },
+      })
+      .mockResolvedValueOnce({
+        data: [{ id: 2, name: 'Central' }],
+        meta: { total: 2, last_page: 2 },
+      })
+    const wrapper = mount(DashboardIndexView)
+    const summary = '[aria-label="Administration totals"]'
+    expect(wrapper.get(summary).text()).toContain('Loading')
+    await flushPromises()
+
+    await wrapper.get('header select').setValue('2')
+    await flushPromises()
+    const cards = wrapper.get(summary).findAll('dl > div')
+    expect(cards.map((card) => [card.get('dt').text(), card.get('dd').text()])).toEqual([
+      ['Total branches', '2'],
+      ['Total users', '52'],
+    ])
+    expect(getStaff).toHaveBeenCalledExactlyOnceWith({ per_page: 1 })
+    wrapper.unmount()
+  })
+
+  it('keeps the branch total visible when the user total fails and can be retried', async () => {
+    useAuthStore().user = { roles: ['admin'] }
+    getStaff.mockRejectedValueOnce(new Error('Network error'))
+    const wrapper = mount(DashboardIndexView)
+    await flushPromises()
+
+    const summary = wrapper.get('[aria-label="Administration totals"]')
+    expect(summary.findAll('dd').map((total) => total.text())).toEqual(['1', 'Unavailable'])
+    expect(summary.get('[role="alert"]').text()).toContain('Could not load the user count.')
+    getStaff.mockResolvedValueOnce({ data: [], meta: { total: 0 } })
+    await summary.get('button').trigger('click')
+    await flushPromises()
+
+    expect(summary.findAll('dd').map((total) => total.text())).toEqual(['1', '0'])
+    expect(summary.find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it.each(['manager', 'cashier'])('shows branch best sellers to a %s', async (role) => {
     useAuthStore().user = { roles: [role], branch: { id: 9, name: 'Central' } }
     const wrapper = mount(DashboardIndexView)
     await flushPromises()
+    expect(wrapper.find('[aria-label="Administration totals"]').exists()).toBe(false)
+    expect(getStaff).not.toHaveBeenCalled()
     expect(getMenu).toHaveBeenCalledWith({ branch_id: undefined })
     const report = wrapper.get('[aria-labelledby="dashboard-popular-heading"]')
     expect(report.text()).toContain('Central')

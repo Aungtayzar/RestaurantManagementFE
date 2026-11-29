@@ -10,6 +10,7 @@ import {
 } from '@heroicons/vue/24/outline'
 import { getBranches } from '@/api/branches'
 import { getKitchenReport } from '@/api/reports'
+import { getStaff } from '@/api/staff'
 import { orderError } from '@/components/orders/orderErrors'
 import { useAuthStore } from '@/stores/auth'
 import DashboardPaymentReport from '@/components/reports/DashboardPaymentReport.vue'
@@ -40,6 +41,9 @@ const popularBranchName = computed(() =>
     : (auth.user?.branch?.name ?? auth.user?.branch_name ?? 'Your branch'),
 )
 const branchError = ref('')
+const branchCount = ref(null)
+const userCount = ref(null)
+const userCountError = ref('')
 const report = ref(null)
 const error = ref('')
 const loading = ref(false)
@@ -104,6 +108,7 @@ async function loadBranches() {
     do {
       const result = await getBranches({ page })
       if (disposed) return
+      if (page === 1) branchCount.value = result.meta.total
       all.push(...(result.data ?? []))
       lastPage = result.meta?.last_page ?? 1
       page++
@@ -114,9 +119,22 @@ async function loadBranches() {
   }
 }
 
+async function loadUserCount() {
+  userCountError.value = ''
+  try {
+    const result = await getStaff({ per_page: 1 })
+    if (!disposed) userCount.value = result.meta.total
+  } catch (cause) {
+    if (!disposed) userCountError.value = orderError(cause, 'Could not load the user count.')
+  }
+}
+
 onMounted(() => {
   if (!canViewReport.value) return
-  if (isAdmin.value) loadBranches()
+  if (isAdmin.value) {
+    loadBranches()
+    loadUserCount()
+  }
   loadReport()
 })
 watch([from, to, branchId], () => {
@@ -211,6 +229,41 @@ onUnmounted(() => {
         </p>
       </template>
     </header>
+
+    <section v-if="isAdmin" aria-label="Administration totals">
+      <dl class="grid gap-4 sm:grid-cols-2">
+        <div
+          v-for="{ label, count, error: countError, icon } in [
+            {
+              label: 'Total branches',
+              count: branchCount,
+              error: branchError,
+              icon: BuildingStorefrontIcon,
+            },
+            { label: 'Total users', count: userCount, error: userCountError, icon: UsersIcon },
+          ]"
+          :key="label"
+          class="border-secondary-200 rounded-2xl border bg-white p-5 shadow-sm"
+        >
+          <dt
+            class="text-secondary-600 flex items-center justify-between gap-3 text-sm font-medium"
+          >
+            {{ label }}
+            <component :is="icon" class="text-primary-600 size-5" aria-hidden="true" />
+          </dt>
+          <dd class="text-secondary-950 mt-2" aria-live="polite">
+            <span v-if="count !== null" class="text-3xl font-bold tabular-nums">{{ count }}</span>
+            <span v-else class="text-secondary-600 text-sm">
+              {{ countError ? 'Unavailable' : 'Loading…' }}
+            </span>
+          </dd>
+        </div>
+      </dl>
+      <p v-if="userCountError" role="alert" class="text-danger-700 mt-3 text-sm">
+        {{ userCountError }}
+        <button type="button" class="underline" @click="loadUserCount">Retry</button>
+      </p>
+    </section>
 
     <DashboardPopularMenu
       v-if="canViewSales"
