@@ -59,26 +59,33 @@ describe('KitchenDisplayView', () => {
     const wrapper = mount(KitchenDisplayView)
     await flushPromises()
 
-    expect(getOrders).toHaveBeenCalledWith({ branch_id: undefined, status: 'pending', page: 1 })
-    expect(getOrders).toHaveBeenCalledWith({ branch_id: undefined, status: 'preparing', page: 1 })
+    expect(getOrders).toHaveBeenCalledWith(
+      { branch_id: undefined, status: 'pending', page: 1 },
+      { timeout: 8000 },
+    )
+    expect(getOrders).toHaveBeenCalledWith(
+      { branch_id: undefined, status: 'preparing', page: 1 },
+      { timeout: 8000 },
+    )
     expect(wrapper.text()).toContain('B001-4')
     expect(wrapper.text()).toContain('No onions')
     expect(wrapper.text()).toContain('Dining 02')
     wrapper.unmount()
   })
 
-  it('removes remotely cancelled tickets on the next refresh and stops polling on unmount', async () => {
+  it('syncs new and remotely cancelled tickets on the next refresh and stops on unmount', async () => {
     vi.useFakeTimers()
     const wrapper = mount(KitchenDisplayView)
     await flushPromises()
 
     expect(getOrders).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('B001-4')
-    mockOrderLists([])
+    mockOrderLists([{ ...pendingOrder, id: 8, order_number: 'B001-8' }])
     vi.advanceTimersByTime(10000)
     await flushPromises()
     expect(getOrders).toHaveBeenCalledTimes(4)
     expect(wrapper.text()).not.toContain('B001-4')
+    expect(wrapper.text()).toContain('B001-8')
 
     wrapper.unmount()
     vi.advanceTimersByTime(20000)
@@ -98,6 +105,69 @@ describe('KitchenDisplayView', () => {
     expect(getOrders).toHaveBeenCalledTimes(4)
     wrapper.unmount()
     hidden.mockRestore()
+  })
+
+  it('keeps the last tickets and error visible while retrying a failed refresh', async () => {
+    vi.useFakeTimers()
+    const wrapper = mount(KitchenDisplayView)
+    await flushPromises()
+
+    getOrders.mockRejectedValueOnce(new Error('Network Error'))
+    vi.advanceTimersByTime(10000)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Could not refresh kitchen orders')
+    expect(wrapper.text()).toContain('B001-4')
+
+    let finishRetry
+    getOrders.mockReturnValue(new Promise((resolve) => (finishRetry = resolve)))
+    vi.advanceTimersByTime(10000)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Could not refresh kitchen orders')
+    expect(wrapper.text()).toContain('B001-4')
+    window.dispatchEvent(new Event('online'))
+    vi.advanceTimersByTime(10000)
+    expect(getOrders).toHaveBeenCalledTimes(6)
+
+    finishRetry({ data: [] })
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No pending tickets')
+    wrapper.unmount()
+  })
+
+  it('refreshes immediately when the browser reconnects and stops listening on unmount', async () => {
+    getOrders.mockRejectedValue(new Error('Network Error'))
+    const wrapper = mount(KitchenDisplayView)
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+
+    mockOrderLists()
+    window.dispatchEvent(new Event('online'))
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('B001-4')
+
+    wrapper.unmount()
+    window.dispatchEvent(new Event('online'))
+    expect(getOrders).toHaveBeenCalledTimes(4)
+  })
+
+  it('retries an admin branch-list failure before a branch has been selected', async () => {
+    vi.useFakeTimers()
+    useAuthStore().user = { roles: ['admin'] }
+    getBranches
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValue({ data: [{ id: 1, name: 'HQ' }] })
+    const wrapper = mount(KitchenDisplayView)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Could not load branches')
+
+    vi.advanceTimersByTime(10000)
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('select').text()).toContain('HQ')
+    expect(getOrders).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('moves a pending ticket into preparing after a successful update', async () => {
@@ -185,7 +255,10 @@ describe('KitchenDisplayView', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('B002-5')
     expect(wrapper.text()).not.toContain('B001-4')
-    expect(getOrders).toHaveBeenLastCalledWith({ branch_id: 2, status: 'preparing', page: 1 })
+    expect(getOrders).toHaveBeenLastCalledWith(
+      { branch_id: 2, status: 'preparing', page: 1 },
+      { timeout: 8000 },
+    )
     wrapper.unmount()
   })
 })

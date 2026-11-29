@@ -27,6 +27,15 @@ describe('orders api', () => {
     expect(client.get).toHaveBeenCalledWith('/orders/4')
   })
 
+  it('passes an optional order-list timeout to the API client', async () => {
+    client.get.mockResolvedValue({ data: { data: [] } })
+    await getOrders({ status: 'pending' }, { timeout: 8000 })
+    expect(client.get).toHaveBeenCalledWith('/orders', {
+      params: { branch_id: undefined, status: 'pending', page: undefined },
+      timeout: 8000,
+    })
+  })
+
   it('pays an order', async () => {
     const payload = { payment_method: 'cash', amount_received: '50.00' }
     client.post.mockResolvedValue({ data: { data: { id: 6 } } })

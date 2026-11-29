@@ -1,7 +1,7 @@
 import apiClient from './client'
 
-export async function getOrders({ branch_id, status, page } = {}) {
-  const response = await apiClient.get('/orders', { params: { branch_id, status, page } })
+export async function getOrders({ branch_id, status, page } = {}, { timeout } = {}) {
+  const response = await apiClient.get('/orders', { params: { branch_id, status, page }, timeout })
   return response.data
 }
 

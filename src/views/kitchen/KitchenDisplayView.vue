@@ -14,6 +14,9 @@ import KitchenOrderCard from '@/components/kitchen/KitchenOrderCard.vue'
 import { orderError } from '@/components/orders/orderErrors'
 import { useAuthStore } from '@/stores/auth'
 
+const refreshInterval = 10000
+const requestOptions = { timeout: 8000 }
+
 const auth = useAuthStore()
 const isAdmin = computed(() => auth.user?.roles?.includes('admin'))
 const selectedBranch = ref('')
@@ -59,19 +62,19 @@ async function loadOrders({ silent = false } = {}) {
   }
   if (silent) refreshing.value = true
   else loading.value = true
-  error.value = ''
   const filters = {
     branch_id: isAdmin.value ? Number(selectedBranch.value) : undefined,
     page: 1,
   }
   try {
     const [pending, preparing] = await Promise.all([
-      getOrders({ ...filters, status: 'pending' }),
-      getOrders({ ...filters, status: 'preparing' }),
+      getOrders({ ...filters, status: 'pending' }, requestOptions),
+      getOrders({ ...filters, status: 'preparing' }, requestOptions),
     ])
     if (disposed || id !== requestId) return
     pendingOrders.value = sortOldestFirst(pending.data ?? [])
     preparingOrders.value = sortOldestFirst(preparing.data ?? [])
+    error.value = ''
     updatedAt.value = new Date().toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
@@ -79,7 +82,7 @@ async function loadOrders({ silent = false } = {}) {
     })
   } catch (cause) {
     if (disposed || id !== requestId) return
-    error.value = orderError(cause, 'Could not refresh kitchen orders. Please try again.')
+    error.value = orderError(cause, 'Could not refresh kitchen orders. Retrying automatically.')
   } finally {
     if (!disposed && id === requestId) {
       loading.value = false
@@ -88,30 +91,33 @@ async function loadOrders({ silent = false } = {}) {
   }
 }
 
-function refreshVisibleOrders() {
-  if (!document.hidden && !loading.value && !refreshing.value) {
+function refreshVisibleKitchen() {
+  if (document.hidden) return
+  if (isAdmin.value && branchError.value && !branchLoading.value) {
+    loadBranches()
+  } else if (hasBranch.value && !loading.value && !refreshing.value) {
     loadOrders({ silent: true })
   }
 }
 
 async function loadBranches() {
   branchLoading.value = true
-  branchError.value = ''
   try {
     const all = []
     let current = 1
     let lastPage = 1
     do {
-      const result = await getBranches({ page: current })
+      const result = await getBranches({ page: current }, requestOptions)
       if (disposed) return
       all.push(...(result.data ?? []))
       lastPage = result.meta?.last_page ?? 1
       current++
     } while (current <= lastPage)
     branches.value = all
+    branchError.value = ''
   } catch (cause) {
     if (!disposed)
-      branchError.value = orderError(cause, 'Could not load branches. Please try again.')
+      branchError.value = orderError(cause, 'Could not load branches. Retrying automatically.')
   } finally {
     if (!disposed) branchLoading.value = false
   }
@@ -162,8 +168,9 @@ onMounted(() => {
   if (isAdmin.value) loadBranches()
   else loadOrders()
   clockTimer = window.setInterval(() => (now.value = Date.now()), 60000)
-  refreshTimer = window.setInterval(refreshVisibleOrders, 10000)
-  document.addEventListener('visibilitychange', refreshVisibleOrders)
+  refreshTimer = window.setInterval(refreshVisibleKitchen, refreshInterval)
+  document.addEventListener('visibilitychange', refreshVisibleKitchen)
+  window.addEventListener('online', refreshVisibleKitchen)
 })
 
 onUnmounted(() => {
@@ -171,7 +178,8 @@ onUnmounted(() => {
   requestId++
   window.clearInterval(clockTimer)
   window.clearInterval(refreshTimer)
-  document.removeEventListener('visibilitychange', refreshVisibleOrders)
+  document.removeEventListener('visibilitychange', refreshVisibleKitchen)
+  window.removeEventListener('online', refreshVisibleKitchen)
 })
 </script>
 
@@ -243,8 +251,9 @@ onUnmounted(() => {
       <span>{{ branchError || error }}</span>
       <button
         type="button"
-        class="shrink-0 font-semibold underline"
-        @click="branchError ? loadBranches() : loadOrders()"
+        class="shrink-0 font-semibold underline disabled:opacity-60"
+        :disabled="branchError ? branchLoading : loading || refreshing"
+        @click="branchError ? loadBranches() : loadOrders({ silent: true })"
       >
         Retry
       </button>

@@ -1,7 +1,7 @@
 import apiClient from './client'
 
-export async function getBranches({ page = 1 } = {}) {
-  const response = await apiClient.get('/branches', { params: { page } })
+export async function getBranches({ page = 1 } = {}, { timeout } = {}) {
+  const response = await apiClient.get('/branches', { params: { page }, timeout })
   return response.data
 }
 
