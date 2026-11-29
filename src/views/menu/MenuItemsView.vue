@@ -231,7 +231,10 @@ onUnmounted(() => {
       </div>
     </header>
     <p v-if="isAdmin && !selectedBranch" class="text-secondary-500 mb-4 text-sm">Select a branch to see its popular items.</p>
-    <p v-else class="text-secondary-500 mb-4 text-sm">Popular marks the top 10 available items by units sold in this branch over the last 30 days.</p>
+    <p v-else class="text-secondary-500 mb-4 text-sm">
+      Popular marks the top 10 available items in this branch with at least 15 paid units sold in
+      the last 30 days.
+    </p>
 
     <div class="grid items-start gap-5 lg:grid-cols-[19rem_minmax(0,1fr)]">
       <aside

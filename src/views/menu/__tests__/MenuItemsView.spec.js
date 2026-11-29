@@ -119,12 +119,12 @@ describe('MenuItemsView', () => {
 
   it('shows a popular badge for the manager branch', async () => {
     getMenuItems.mockResolvedValue({
-      data: [{ ...menuItemsPayload.data[0], is_popular: true, quantity_sold: 7 }],
+      data: [{ ...menuItemsPayload.data[0], is_popular: true, quantity_sold: 17 }],
     })
     const view = await mountView()
 
     expect(view.text()).toContain('Popular')
-    expect(view.find('[title="7 sold in this branch over the last 30 days"]').exists()).toBe(true)
+    expect(view.find('[title="17 sold in this branch over the last 30 days"]').exists()).toBe(true)
     expect(getMenuItems).toHaveBeenCalledWith(expect.objectContaining({ branch_id: undefined }))
   })
 

@@ -7,6 +7,7 @@ import { useCartStore } from '@/stores/cart'
 import { getBranches } from '@/api/branches'
 import { getTables } from '@/api/tables'
 import { createOrder, getMenu } from '@/api/pos'
+import { rankPopularItems } from '@/components/menu/popularMenuItems'
 import PosItemCard from '@/components/pos/PosItemCard.vue'
 import VariantPickerModal from '@/components/pos/VariantPickerModal.vue'
 import CartPanel from '@/components/pos/CartPanel.vue'
@@ -41,12 +42,17 @@ const branchId = computed(() =>
     : (auth.user?.branch?.id ?? auth.user?.branch_id ?? null),
 )
 const hasBranch = computed(() => !isAdmin.value || Boolean(branchId.value))
+const popularOnly = computed(() => activeCategory.value === 'popular')
 const visibleItems = computed(() => {
   const term = search.value.trim().toLowerCase()
-  return categories.value
-    .filter((category) => !activeCategory.value || category.id === activeCategory.value)
+  const items = categories.value
+    .filter(
+      (category) =>
+        !activeCategory.value || popularOnly.value || category.id === activeCategory.value,
+    )
     .flatMap((category) => category.items ?? [])
     .filter((item) => item.is_available && item.name.toLowerCase().includes(term))
+  return popularOnly.value ? rankPopularItems(items) : items
 })
 const canSubmit = computed(
   () =>
@@ -188,8 +194,6 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <p v-if="hasBranch" class="text-secondary-500 text-sm">Popular marks the top 10 available items by units sold in this branch over the last 30 days.</p>
-
     <p v-if="!hasBranch" class="text-secondary-500 text-sm">Select a branch to start an order.</p>
     <div v-else class="grid gap-4 lg:grid-cols-[1fr_22rem]">
       <div class="space-y-4">
@@ -205,6 +209,7 @@ onUnmounted(() => {
         <div class="flex flex-wrap gap-2">
           <button
             type="button"
+            :aria-pressed="activeCategory === null"
             :class="[
               'cursor-pointer rounded-full px-3 py-1 text-sm',
               activeCategory === null ? 'bg-primary-600 text-white' : 'bg-secondary-100',
@@ -214,9 +219,21 @@ onUnmounted(() => {
             All
           </button>
           <button
+            type="button"
+            :aria-pressed="popularOnly"
+            :class="[
+              'min-h-10 cursor-pointer rounded-full px-3 py-1 text-sm',
+              popularOnly ? 'bg-primary-600 text-white' : 'bg-secondary-100',
+            ]"
+            @click="activeCategory = 'popular'"
+          >
+            Popular
+          </button>
+          <button
             v-for="category in categories"
             :key="category.id"
             type="button"
+            :aria-pressed="activeCategory === category.id"
             :class="[
               'cursor-pointer rounded-full px-3 py-1 text-sm',
               activeCategory === category.id ? 'bg-primary-600 text-white' : 'bg-secondary-100',
@@ -226,6 +243,9 @@ onUnmounted(() => {
             {{ category.name }}
           </button>
         </div>
+        <p v-if="popularOnly" class="text-secondary-500 text-sm">
+          Top 10 available items in this branch with at least 15 paid units sold in the last 30 days.
+        </p>
 
         <p v-if="loading" class="text-secondary-500 text-sm">Loading menu...</p>
         <div v-else-if="error" class="text-sm text-red-600">
@@ -233,7 +253,13 @@ onUnmounted(() => {
           <button type="button" class="cursor-pointer underline" @click="reload">Retry</button>
         </div>
         <p v-else-if="!visibleItems.length" class="text-secondary-500 text-sm">
-          No available items found.
+          {{
+            popularOnly
+              ? search.trim()
+                ? 'No popular items match your search.'
+                : 'No popular items yet.'
+              : 'No available items found.'
+          }}
         </p>
         <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
           <PosItemCard

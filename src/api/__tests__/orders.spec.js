@@ -5,7 +5,7 @@ vi.mock('@/api/client', () => ({
 }))
 
 import client from '@/api/client'
-import { getOrder, getOrders, payOrder, updateOrderStatus } from '../orders'
+import { cancelOrder, getOrder, getOrders, payOrder, updateOrderStatus } from '../orders'
 
 describe('orders api', () => {
   beforeEach(() => vi.clearAllMocks())
@@ -32,6 +32,13 @@ describe('orders api', () => {
     client.post.mockResolvedValue({ data: { data: { id: 6 } } })
     expect(await payOrder(6, payload)).toEqual({ data: { id: 6 } })
     expect(client.post).toHaveBeenCalledWith('/orders/6/payment', payload)
+  })
+
+  it('cancels an order with its reason', async () => {
+    const result = { data: { id: 6, status: 'cancelled' } }
+    client.post.mockResolvedValue({ data: result })
+    expect(await cancelOrder(6, 'Customer left')).toEqual(result)
+    expect(client.post).toHaveBeenCalledWith('/orders/6/cancel', { reason: 'Customer left' })
   })
 
   it('updates an order status', async () => {

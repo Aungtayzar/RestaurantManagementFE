@@ -29,10 +29,15 @@ const updatedAt = ref('')
 const updatingIds = ref(new Set())
 const now = ref(Date.now())
 let clockTimer
+let refreshTimer
 let requestId = 0
+let branchVersion = 0
 let disposed = false
 
-const hasBranch = computed(() => !isAdmin.value || Boolean(selectedBranch.value))
+const branchScope = computed(() =>
+  isAdmin.value ? selectedBranch.value : (auth.user?.branch?.id ?? auth.user?.branch_id),
+)
+const hasBranch = computed(() => !isAdmin.value || Boolean(branchScope.value))
 const branchName = computed(
   () =>
     (isAdmin.value
@@ -46,8 +51,12 @@ function sortOldestFirst(orders) {
 }
 
 async function loadOrders({ silent = false } = {}) {
-  if (!hasBranch.value) return
   const id = ++requestId
+  if (!hasBranch.value) {
+    loading.value = false
+    refreshing.value = false
+    return
+  }
   if (silent) refreshing.value = true
   else loading.value = true
   error.value = ''
@@ -76,6 +85,12 @@ async function loadOrders({ silent = false } = {}) {
       loading.value = false
       refreshing.value = false
     }
+  }
+}
+
+function refreshVisibleOrders() {
+  if (!document.hidden && !loading.value && !refreshing.value) {
+    loadOrders({ silent: true })
   }
 }
 
@@ -112,29 +127,34 @@ function setUpdating(id, value) {
 async function advanceOrder(order) {
   if (updatingIds.value.has(order.id)) return
   const nextStatus = order.status === 'pending' ? 'preparing' : 'ready'
+  const scope = branchVersion
   setUpdating(order.id, true)
   try {
-    const result = await updateOrderStatus(order.id, nextStatus)
-    const updated = result.data ?? { ...order, status: nextStatus }
-    pendingOrders.value = pendingOrders.value.filter((item) => item.id !== order.id)
-    preparingOrders.value = preparingOrders.value.filter((item) => item.id !== order.id)
+    await updateOrderStatus(order.id, nextStatus)
+    if (disposed || scope !== branchVersion) return
     if (nextStatus === 'preparing') {
-      preparingOrders.value = sortOldestFirst([...preparingOrders.value, updated])
       toast.success(`${order.order_number} is now preparing`)
     } else {
       toast.success(`${order.order_number} is ready for service`)
     }
   } catch (cause) {
+    if (disposed || scope !== branchVersion) return
     toast.error(orderError(cause, 'Could not update this order. Please try again.'))
-    await loadOrders({ silent: true })
   } finally {
-    setUpdating(order.id, false)
+    if (!disposed && scope === branchVersion) {
+      await loadOrders({ silent: true })
+      if (!disposed && scope === branchVersion) setUpdating(order.id, false)
+    }
   }
 }
 
-watch(selectedBranch, () => {
+watch(branchScope, () => {
+  branchVersion++
   pendingOrders.value = []
   preparingOrders.value = []
+  updatingIds.value = new Set()
+  updatedAt.value = ''
+  error.value = ''
   loadOrders()
 })
 
@@ -142,12 +162,16 @@ onMounted(() => {
   if (isAdmin.value) loadBranches()
   else loadOrders()
   clockTimer = window.setInterval(() => (now.value = Date.now()), 60000)
+  refreshTimer = window.setInterval(refreshVisibleOrders, 10000)
+  document.addEventListener('visibilitychange', refreshVisibleOrders)
 })
 
 onUnmounted(() => {
   disposed = true
   requestId++
   window.clearInterval(clockTimer)
+  window.clearInterval(refreshTimer)
+  document.removeEventListener('visibilitychange', refreshVisibleOrders)
 })
 </script>
 

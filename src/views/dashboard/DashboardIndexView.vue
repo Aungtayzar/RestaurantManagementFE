@@ -13,9 +13,10 @@ import { getKitchenReport } from '@/api/reports'
 import { orderError } from '@/components/orders/orderErrors'
 import { useAuthStore } from '@/stores/auth'
 import DashboardPaymentReport from '@/components/reports/DashboardPaymentReport.vue'
+import DashboardPopularMenu from '@/components/reports/DashboardPopularMenu.vue'
 
 const auth = useAuthStore()
-const canViewPayments = computed(() =>
+const canViewSales = computed(() =>
   auth.user?.roles?.some((role) => ['admin', 'manager', 'cashier'].includes(role)),
 )
 const isAdmin = computed(() => auth.user?.roles?.includes('admin'))
@@ -33,6 +34,11 @@ const appliedFrom = ref(from.value)
 const appliedTo = ref(to.value)
 const appliedBranchId = ref(branchId.value)
 const branches = ref([])
+const popularBranchName = computed(() =>
+  isAdmin.value
+    ? (branches.value.find((branch) => String(branch.id) === branchId.value)?.name ?? '')
+    : (auth.user?.branch?.name ?? auth.user?.branch_name ?? 'Your branch'),
+)
 const branchError = ref('')
 const report = ref(null)
 const error = ref('')
@@ -206,8 +212,15 @@ onUnmounted(() => {
       </template>
     </header>
 
+    <DashboardPopularMenu
+      v-if="canViewSales"
+      :branch-id="branchId"
+      :branch-name="popularBranchName"
+      :is-admin="isAdmin"
+    />
+
     <DashboardPaymentReport
-      v-if="canViewPayments"
+      v-if="canViewSales"
       :from="appliedFrom"
       :to="appliedTo"
       :branch-id="isAdmin ? appliedBranchId : ''"

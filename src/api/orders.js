@@ -15,6 +15,11 @@ export async function payOrder(id, payload) {
   return response.data
 }
 
+export async function cancelOrder(id, reason) {
+  const response = await apiClient.post(`/orders/${id}/cancel`, { reason })
+  return response.data
+}
+
 export async function updateOrderStatus(id, status) {
   const response = await apiClient.patch(`/orders/${id}/status`, { status })
   return response.data

@@ -7,6 +7,7 @@ const styles = {
   preparing: 'bg-primary-50 text-primary-700',
   ready: 'bg-success-50 text-success-700',
   completed: 'bg-secondary-100 text-secondary-600',
+  cancelled: 'bg-danger-50 text-danger-700',
 }
 const classes = computed(() => styles[props.status] ?? styles.completed)
 </script>

@@ -20,10 +20,17 @@ const tabs = [
   { value: 'pending', label: 'Pending' },
   { value: 'preparing', label: 'Preparing' },
   { value: 'completed', label: 'Completed' },
+  { value: 'cancelled', label: 'Cancelled' },
 ]
 
 const auth = useAuthStore()
 const isAdmin = computed(() => auth.user?.roles?.includes('admin'))
+const canCancel = computed(
+  () =>
+    auth.user?.is_active &&
+    (isAdmin.value || auth.user.roles?.includes('manager')) &&
+    auth.user.permissions?.includes('orders.cancel'),
+)
 const selectedBranch = ref('')
 const branches = ref([])
 const branchLoading = ref(false)
@@ -101,6 +108,7 @@ async function loadBranches() {
 }
 
 watch(selectedBranch, () => {
+  detailId.value = null
   orders.value = []
   summary.value = null
   page.value = 1
@@ -130,7 +138,11 @@ function paid() {
   loadOrders()
 }
 function stale() {
-  loadOrders()
+  goTo(1)
+}
+function cancelled() {
+  toast.success('Order cancelled')
+  stale()
 }
 </script>
 
@@ -318,8 +330,11 @@ function stale() {
     <OrderDetailModal
       v-if="detailId"
       :order-id="detailId"
+      :can-cancel="canCancel"
       @close="detailId = null"
       @pay="startPayment"
+      @cancelled="cancelled"
+      @stale="stale"
     />
     <PaymentModal
       v-if="paying"

@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 vi.mock('@/api/branches', () => ({ getBranches: vi.fn() }))
+vi.mock('@/api/pos', () => ({ getMenu: vi.fn() }))
 vi.mock('@/api/reports', () => ({
   getKitchenReport: vi.fn(),
   getPaymentReport: vi.fn(),
@@ -11,6 +12,7 @@ vi.mock('@/api/reports', () => ({
 }))
 
 import { getBranches } from '@/api/branches'
+import { getMenu } from '@/api/pos'
 import { getKitchenReport, getPaymentReport } from '@/api/reports'
 import { useAuthStore } from '@/stores/auth'
 import DashboardIndexView from '../DashboardIndexView.vue'
@@ -36,6 +38,18 @@ describe('dashboard kitchen report', () => {
     vi.clearAllMocks()
     setActivePinia(createPinia())
     getBranches.mockResolvedValue({ data: [{ id: 1, name: 'HQ Branch' }] })
+    getMenu.mockResolvedValue({
+      data: [
+        { id: 1, items: [{ id: 2, name: 'Tea', is_popular: true, quantity_sold: 15 }] },
+        {
+          id: 2,
+          items: [
+            { id: 3, name: 'Curry', is_popular: true, quantity_sold: 22 },
+            { id: 4, name: 'Soup', is_popular: false, quantity_sold: 0 },
+          ],
+        },
+      ],
+    })
     getKitchenReport.mockResolvedValue({ data: report })
     getPaymentReport.mockResolvedValue({
       data: {
@@ -53,6 +67,52 @@ describe('dashboard kitchen report', () => {
         cashiers: [],
       },
     })
+  })
+
+  it.each(['manager', 'cashier'])('shows branch best sellers to a %s', async (role) => {
+    useAuthStore().user = { roles: [role], branch: { id: 9, name: 'Central' } }
+    const wrapper = mount(DashboardIndexView)
+    await flushPromises()
+    expect(getMenu).toHaveBeenCalledWith({ branch_id: undefined })
+    const report = wrapper.get('[aria-labelledby="dashboard-popular-heading"]')
+    expect(report.text()).toContain('Central')
+    expect(report.text()).toContain('Last 30 days')
+    const rows = report.findAll('li')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('Curry')
+    expect(rows[0].text()).toContain('22 sold')
+    expect(rows[1].text()).toContain('Tea')
+    wrapper.unmount()
+  })
+
+  it('uses the admin dashboard branch selection for best sellers', async () => {
+    useAuthStore().user = { roles: ['admin'] }
+    const wrapper = mount(DashboardIndexView)
+    await flushPromises()
+    const heading = '[aria-labelledby="dashboard-popular-heading"]'
+    expect(wrapper.get(heading).text()).toContain('Choose a branch')
+    expect(getMenu).not.toHaveBeenCalled()
+    await wrapper.get('header select').setValue('1')
+    await flushPromises()
+    expect(getMenu).toHaveBeenCalledExactlyOnceWith({ branch_id: 1 })
+    expect(wrapper.get(heading).text()).toContain('Curry')
+    await wrapper.get('header select').setValue('')
+    await flushPromises()
+    expect(wrapper.get(heading).text()).not.toContain('Curry')
+    wrapper.unmount()
+  })
+
+  it('allows a failed best-seller request to be retried and shows an empty result', async () => {
+    useAuthStore().user = { roles: ['cashier'] }
+    getMenu.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ data: [] })
+    const wrapper = mount(DashboardIndexView)
+    await flushPromises()
+    const report = wrapper.get('[aria-labelledby="dashboard-popular-heading"]')
+    expect(report.get('[role="alert"]').text()).toContain('Could not load best-selling menu items')
+    await report.get('button').trigger('click')
+    await flushPromises()
+    expect(report.text()).toContain('No available items sold at least 15 units in the last 30 days.')
+    wrapper.unmount()
   })
 
   it('loads the assigned branch report for managers', async () => {
