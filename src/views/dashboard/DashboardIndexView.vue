@@ -21,15 +21,21 @@ const canViewSales = computed(() =>
   auth.user?.roles?.some((role) => ['admin', 'manager', 'cashier'].includes(role)),
 )
 const isAdmin = computed(() => auth.user?.roles?.includes('admin'))
-const canViewReport = computed(() =>
+const canViewKitchenTeam = computed(() =>
   auth.user?.roles?.some((role) => ['admin', 'manager'].includes(role)),
 )
+const isKitchenStaff = computed(() => auth.user?.roles?.includes('kitchen'))
+const canViewReport = computed(() => canViewKitchenTeam.value || isKitchenStaff.value)
 function dateInput(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 const today = new Date()
-const from = ref(dateInput(today))
-const to = ref(dateInput(today))
+const branchTimezone = isKitchenStaff.value ? auth.user?.branch?.timezone : null
+const reportDate = branchTimezone
+  ? today.toLocaleDateString('sv-SE', { timeZone: branchTimezone })
+  : dateInput(today)
+const from = ref(reportDate)
+const to = ref(reportDate)
 const branchId = ref('')
 const appliedFrom = ref(from.value)
 const appliedTo = ref(to.value)
@@ -162,7 +168,16 @@ onUnmounted(() => {
             <h1 class="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">Dashboard</h1>
             <p class="text-secondary-300 mt-1 text-sm">Welcome back, {{ auth.user?.name }}.</p>
           </div>
+          <RouterLink
+            v-if="isKitchenStaff"
+            :to="{ name: 'kitchen' }"
+            class="bg-primary-600 hover:bg-primary-700 inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          >
+            <FireIcon class="size-5" aria-hidden="true" />
+            Open Kitchen Display
+          </RouterLink>
           <div
+            v-else
             class="bg-secondary-800/80 border-secondary-700 flex items-center gap-3 rounded-xl border px-4 py-3"
           >
             <FireIcon class="text-primary-400 size-6 shrink-0" aria-hidden="true" />
@@ -295,7 +310,12 @@ onUnmounted(() => {
           Retry
         </button>
       </p>
-      <div v-if="loading" role="status" class="space-y-4" aria-label="Loading kitchen report">
+      <div
+        v-if="loading && !report"
+        role="status"
+        class="space-y-4"
+        aria-label="Loading kitchen report"
+      >
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <div
             v-for="card in 4"
@@ -351,7 +371,7 @@ onUnmounted(() => {
           </div>
           <div class="border-secondary-200 rounded-2xl border bg-white p-5 shadow-sm">
             <div class="flex items-start justify-between gap-3">
-              <p class="text-secondary-600 text-sm font-medium">Active now</p>
+              <p class="text-secondary-600 text-sm font-medium">Active orders</p>
               <span class="bg-warning-50 text-warning-700 rounded-xl p-2"
                 ><FireIcon class="size-5" aria-hidden="true"
               /></span>
@@ -359,7 +379,7 @@ onUnmounted(() => {
             <p class="text-secondary-950 mt-6 text-3xl font-bold tracking-tight tabular-nums">
               {{ report.live_active_orders.total }}
             </p>
-            <p class="text-secondary-500 mt-1 text-xs">Current branch activity</p>
+            <p class="text-secondary-500 mt-1 text-xs">At last refresh</p>
           </div>
           <div class="border-secondary-200 rounded-2xl border bg-white p-5 shadow-sm">
             <div class="flex items-start justify-between gap-3">
@@ -381,13 +401,20 @@ onUnmounted(() => {
           <section class="border-secondary-200 rounded-2xl border bg-white p-5 shadow-sm sm:p-6">
             <div class="flex items-start justify-between gap-3">
               <div>
-                <h3 class="text-secondary-950 text-lg font-bold">Live order flow</h3>
-                <p class="text-secondary-500 mt-1 text-sm">Where orders stand right now</p>
+                <h3 class="text-secondary-950 text-lg font-bold">Order flow snapshot</h3>
+                <p class="text-secondary-500 mt-1 text-sm">
+                  Order counts from the last successful refresh
+                </p>
               </div>
-              <span
-                class="bg-primary-50 text-primary-700 rounded-full px-3 py-1 text-xs font-semibold"
-                >Live</span
+              <button
+                type="button"
+                aria-label="Refresh kitchen report"
+                :disabled="loading || !!dateError"
+                class="border-secondary-300 text-secondary-900 hover:bg-secondary-50 focus-visible:outline-primary-600 min-h-11 rounded-lg border px-3 text-sm font-semibold disabled:opacity-50"
+                @click="loadReport"
               >
+                {{ loading ? 'Refreshing…' : 'Refresh' }}
+              </button>
             </div>
             <div class="mt-5 grid gap-3 sm:grid-cols-3">
               <div
@@ -408,7 +435,7 @@ onUnmounted(() => {
               </div>
             </div>
             <p class="text-secondary-500 mt-4 text-xs">
-              Live counts may include orders outside the selected dates.
+              This snapshot includes active orders across all dates.
             </p>
           </section>
           <section class="border-secondary-200 rounded-2xl border bg-white p-5 shadow-sm sm:p-6">
@@ -497,7 +524,7 @@ onUnmounted(() => {
           </div>
         </section>
 
-        <div class="grid gap-4 lg:grid-cols-2">
+        <div class="grid gap-4" :class="{ 'lg:grid-cols-2': canViewKitchenTeam }">
           <section class="border-secondary-200 rounded-2xl border bg-white p-5 shadow-sm sm:p-6">
             <div class="flex items-center justify-between gap-3">
               <div>
@@ -533,7 +560,10 @@ onUnmounted(() => {
               </li>
             </ol>
           </section>
-          <section class="border-secondary-200 rounded-2xl border bg-white p-5 shadow-sm sm:p-6">
+          <section
+            v-if="canViewKitchenTeam && report.employees"
+            class="border-secondary-200 rounded-2xl border bg-white p-5 shadow-sm sm:p-6"
+          >
             <div class="flex items-center justify-between gap-3">
               <div>
                 <h3 class="text-secondary-950 text-lg font-bold">Kitchen team</h3>

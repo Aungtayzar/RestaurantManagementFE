@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 vi.mock('@/api/branches', () => ({ getBranches: vi.fn() }))
@@ -38,6 +38,8 @@ const report = {
 describe('dashboard kitchen report', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-29T12:00:00Z'))
     setActivePinia(createPinia())
     getBranches.mockResolvedValue({
       data: [{ id: 1, name: 'HQ Branch' }],
@@ -74,6 +76,8 @@ describe('dashboard kitchen report', () => {
       },
     })
   })
+
+  afterEach(() => vi.useRealTimers())
 
   it('shows all branch and user totals even when a branch report is selected', async () => {
     useAuthStore().user = { roles: ['admin'] }
@@ -168,13 +172,57 @@ describe('dashboard kitchen report', () => {
     wrapper.unmount()
   })
 
+  it('lets kitchen staff retry and review their branch report without sales or staff statistics', async () => {
+    useAuthStore().user = {
+      name: 'Cook',
+      roles: ['kitchen'],
+      branch: { timezone: 'Pacific/Kiritimati' },
+    }
+    getKitchenReport.mockRejectedValueOnce(new Error('Network error')).mockResolvedValueOnce({
+      data: { ...report, prepared_items: [{ item_name: 'Curry', quantity: 12 }] },
+    })
+    const wrapper = mount(DashboardIndexView, {
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+    await flushPromises()
+
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toContain('Could not load the kitchen report.')
+    await alert.get('button').trigger('click')
+    await flushPromises()
+
+    expect(getKitchenReport).toHaveBeenLastCalledWith({
+      from: '2026-11-30',
+      to: '2026-11-30',
+      branch_id: undefined,
+    })
+    const displayLink = wrapper.getComponent(RouterLinkStub)
+    expect(displayLink.text()).toBe('Open Kitchen Display')
+    expect(displayLink.props('to')).toEqual({ name: 'kitchen' })
+    expect(wrapper.text()).toContain('Orders readied')
+    expect(wrapper.text()).toContain('Preparation times')
+    expect(wrapper.text()).toContain('Curry')
+    expect(wrapper.text()).not.toContain('Kitchen team')
+    expect(wrapper.find('header select').exists()).toBe(false)
+    expect(getPaymentReport).not.toHaveBeenCalled()
+    expect(getMenu).not.toHaveBeenCalled()
+    getKitchenReport.mockResolvedValueOnce({
+      data: { ...report, prepared_items: [{ item_name: 'Soup', quantity: 5 }] },
+    })
+    await wrapper.get('button[aria-label="Refresh kitchen report"]').trigger('click')
+    await flushPromises()
+    expect(getKitchenReport).toHaveBeenCalledTimes(3)
+    expect(wrapper.text()).toContain('Soup')
+    wrapper.unmount()
+  })
+
   it('loads the assigned branch report for managers', async () => {
     useAuthStore().user = { name: 'Manager', roles: ['manager'] }
     const wrapper = mount(DashboardIndexView)
     await flushPromises()
     expect(getKitchenReport).toHaveBeenCalledWith(expect.objectContaining({ branch_id: undefined }))
     expect(wrapper.text()).toContain('Orders received')
-    expect(wrapper.text()).toContain('Live order flow')
+    expect(wrapper.text()).toContain('Order flow snapshot')
     expect(wrapper.text()).toContain('No daily activity in this period.')
     expect(wrapper.text()).toContain('No prepared items in this period.')
     wrapper.unmount()
