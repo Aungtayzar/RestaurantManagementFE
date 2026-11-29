@@ -28,7 +28,7 @@ const isAdmin = computed(() => auth.user?.roles?.includes('admin'))
 const canCancel = computed(
   () =>
     auth.user?.is_active &&
-    (isAdmin.value || auth.user.roles?.includes('manager')) &&
+    auth.user.roles?.some((role) => ['admin', 'manager', 'cashier'].includes(role)) &&
     auth.user.permissions?.includes('orders.cancel'),
 )
 const selectedBranch = ref('')

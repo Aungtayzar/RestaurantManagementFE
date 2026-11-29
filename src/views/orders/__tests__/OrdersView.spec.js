@@ -80,7 +80,8 @@ describe('OrdersView', () => {
   }
 
   it.each([
-    [{ roles: ['cashier'], permissions: ['orders.cancel'], is_active: true }, 'ready'],
+    [{ roles: ['cashier'], permissions: [], is_active: true }, 'ready'],
+    [{ roles: ['cashier'], permissions: ['orders.cancel'], is_active: false }, 'ready'],
     [{ roles: ['manager'], permissions: [], is_active: true }, 'ready'],
     [{ roles: ['manager'], permissions: ['orders.cancel'], is_active: false }, 'ready'],
     [{ roles: ['manager'], permissions: ['orders.cancel'], is_active: true }, 'completed'],
@@ -89,6 +90,19 @@ describe('OrdersView', () => {
     useAuthStore().user = user
     await openOrder({ ...readyOrder, status })
     expect(document.querySelector('[role="dialog"]').textContent).toContain('B001-6')
+    expect(dialogButton('Cancel order')).toBeUndefined()
+  })
+
+  it.each(['pending', 'preparing', 'ready'])('lets cashiers cancel %s orders', async (status) => {
+    useAuthStore().user = { roles: ['cashier'], permissions: ['orders.cancel'], is_active: true }
+    await openOrder({ ...readyOrder, status })
+    await enterReason()
+    cancelOrder.mockResolvedValue({ data: cancelledOrder })
+
+    dialogButton('Confirm cancellation').click()
+    await flushPromises()
+
+    expect(cancelOrder).toHaveBeenCalledExactlyOnceWith(6, 'Customer left')
     expect(dialogButton('Cancel order')).toBeUndefined()
   })
 
