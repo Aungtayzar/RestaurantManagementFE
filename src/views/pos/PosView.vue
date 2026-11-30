@@ -4,7 +4,7 @@ import { MagnifyingGlassIcon } from '@heroicons/vue/24/outline'
 import { toast } from 'vue3-toastify'
 import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
-import { getBranches } from '@/api/branches'
+import { getBranch, getBranches } from '@/api/branches'
 import { getTables } from '@/api/tables'
 import { createOrder, getMenu } from '@/api/pos'
 import { rankPopularItems } from '@/components/menu/popularMenuItems'
@@ -21,6 +21,7 @@ const storageKey = `pos:${auth.user?.id ?? 'guest'}:branch`
 const branches = ref([])
 const selectedBranch = ref('')
 const categories = ref([])
+const branchSettings = ref(null)
 const tables = ref([])
 const loading = ref(false)
 const error = ref('')
@@ -100,10 +101,15 @@ async function loadMenu() {
   if (!hasBranch.value) return
   loading.value = true
   error.value = ''
+  branchSettings.value = null
   try {
-    const result = await getMenu({ branch_id: isAdmin.value ? branchId.value : undefined })
+    const [result, branch] = await Promise.all([
+      getMenu({ branch_id: isAdmin.value ? branchId.value : undefined }),
+      getBranch(branchId.value),
+    ])
     if (disposed || id !== requestId) return
     categories.value = result.data ?? []
+    branchSettings.value = branch.data
   } catch (cause) {
     if (disposed || id !== requestId) return
     categories.value = []
@@ -277,6 +283,7 @@ onUnmounted(() => {
         :tables="tables"
         :submitting="submitting"
         :can-submit="canSubmit"
+        :branch-settings="branchSettings"
         @submit="submit"
       />
     </div>

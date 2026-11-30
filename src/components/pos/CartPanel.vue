@@ -1,19 +1,39 @@
 <script setup>
+import { computed } from 'vue'
 import { MinusIcon, PlusIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import { useCartStore } from '@/stores/cart'
 import BaseButton from '@/components/common/BaseButton.vue'
 import TablePicker from './TablePicker.vue'
 
-defineProps({
+const props = defineProps({
   orderType: { type: String, required: true },
   tableId: { type: [Number, null], default: null },
   tables: { type: Array, default: () => [] },
   submitting: Boolean,
   canSubmit: Boolean,
+  branchSettings: { type: Object, default: null },
 })
 defineEmits(['update:orderType', 'update:tableId', 'submit'])
 
 const cart = useCartStore()
+const totals = computed(() => {
+  if (!props.branchSettings) return null
+  const subtotalCents = cart.lines.reduce(
+    (sum, line) => sum + Math.round(line.price * 100) * line.quantity,
+    0,
+  )
+  const taxRate = Number(props.branchSettings.tax_rate)
+  const serviceRate = Number(props.branchSettings.service_charge)
+  const taxCents = Math.floor((subtotalCents * Math.round(taxRate * 100) + 5000) / 10000)
+  const serviceCents = Math.floor((subtotalCents * Math.round(serviceRate * 100) + 5000) / 10000)
+  return {
+    taxRate,
+    serviceRate,
+    tax: (taxCents / 100).toFixed(2),
+    service: (serviceCents / 100).toFixed(2),
+    total: ((subtotalCents + taxCents + serviceCents) / 100).toFixed(2),
+  }
+})
 const types = [
   { value: 'dine_in', label: 'Dine-in' },
   { value: 'takeaway', label: 'Takeaway' },
@@ -99,7 +119,21 @@ const types = [
       <span class="text-secondary-500">Subtotal</span>
       <span class="font-semibold">${{ cart.subtotal.toFixed(2) }}</span>
     </div>
-    <p class="text-secondary-400 text-xs">
+    <template v-if="totals">
+      <div class="flex justify-between gap-2 text-sm">
+        <span class="text-secondary-500">Tax ({{ totals.taxRate }}%)</span>
+        <span class="font-semibold">${{ totals.tax }}</span>
+      </div>
+      <div class="flex justify-between gap-2 text-sm">
+        <span class="text-secondary-500">Service charge ({{ totals.serviceRate }}%)</span>
+        <span class="font-semibold">${{ totals.service }}</span>
+      </div>
+      <div class="border-secondary-200 flex justify-between border-t pt-3 text-sm font-semibold">
+        <span>Estimated total</span>
+        <span>${{ totals.total }}</span>
+      </div>
+    </template>
+    <p v-else class="text-secondary-400 text-xs">
       Tax and service charge are added when the order is placed.
     </p>
     <BaseButton block :loading="submitting" :disabled="!canSubmit" @click="$emit('submit')">

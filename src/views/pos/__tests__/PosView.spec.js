@@ -5,11 +5,11 @@ import { createPinia, setActivePinia } from 'pinia'
 vi.mock('vue3-toastify', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/api/pos', () => ({ getMenu: vi.fn(), createOrder: vi.fn() }))
 vi.mock('@/api/tables', () => ({ getTables: vi.fn() }))
-vi.mock('@/api/branches', () => ({ getBranches: vi.fn() }))
+vi.mock('@/api/branches', () => ({ getBranches: vi.fn(), getBranch: vi.fn() }))
 
 import { createOrder, getMenu } from '@/api/pos'
 import { getTables } from '@/api/tables'
-import { getBranches } from '@/api/branches'
+import { getBranch, getBranches } from '@/api/branches'
 import { useAuthStore } from '@/stores/auth'
 import PosView from '../PosView.vue'
 
@@ -42,6 +42,7 @@ describe('PosView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     getMenu.mockResolvedValue(menu)
+    getBranch.mockResolvedValue({ data: { id: 1, tax_rate: '5.00', service_charge: '10.00' } })
     getTables.mockResolvedValue({
       data: [{ id: 5, name: 'T5', capacity: 4, is_active: true, status: 'available' }],
     })
@@ -66,6 +67,51 @@ describe('PosView', () => {
       .trigger('click')
     await flushPromises()
   }
+
+  it('shows branch rates and rounded amounts that update with quantities', async () => {
+    const wrapper = setup({ id: 1, roles: ['cashier'], branch: { id: 1 } })
+    await flushPromises()
+    await fillOrder(wrapper)
+    expect(getBranch).toHaveBeenCalledWith(1)
+    expect(wrapper.text()).toContain('Tax (5%)$0.35')
+    expect(wrapper.text()).toContain('Service charge (10%)$0.70')
+    expect(wrapper.text()).toContain('Estimated total$8.04')
+    await wrapper.get('button[aria-label="Increase"]').trigger('click')
+    expect(wrapper.text()).toContain('Tax (5%)$0.70')
+    expect(wrapper.text()).toContain('Service charge (10%)$1.40')
+    expect(wrapper.text()).toContain('Estimated total$16.08')
+    wrapper.unmount()
+  })
+
+  it('does not show invented rates when branch settings fail to load', async () => {
+    getBranch.mockRejectedValue(new Error('network'))
+    const wrapper = setup({ id: 1, roles: ['cashier'], branch: { id: 1 } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Could not load the menu.')
+    expect(wrapper.text()).not.toContain('Estimated total')
+    wrapper.unmount()
+  })
+
+  it('replaces the rates when an admin switches branches, including zero rates', async () => {
+    getBranches.mockResolvedValue({
+      data: [{ id: 2, name: 'Downtown' }, { id: 3, name: 'Uptown' }],
+      meta: { last_page: 1 },
+    })
+    getBranch.mockResolvedValueOnce({ data: { tax_rate: '5.00', service_charge: '10.00' } })
+    getBranch.mockResolvedValueOnce({ data: { tax_rate: '0.00', service_charge: '0.00' } })
+    const wrapper = setup({ id: 9, roles: ['admin'] })
+    await flushPromises()
+    await wrapper.find('select').setValue('2')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Tax (5%)')
+    await wrapper.find('select').setValue('3')
+    expect(wrapper.text()).not.toContain('Tax (5%)')
+    await flushPromises()
+    expect(getBranch).toHaveBeenLastCalledWith(3)
+    expect(wrapper.text()).toContain('Tax (0%)$0.00')
+    expect(wrapper.text()).toContain('Service charge (0%)$0.00')
+    wrapper.unmount()
+  })
 
   it('places a dine-in order for a cashier', async () => {
     const wrapper = setup({ id: 1, roles: ['cashier'], branch: { id: 1 } })
